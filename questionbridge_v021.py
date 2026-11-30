@@ -1561,8 +1561,8 @@ def read_questions(path):
             if images:
                 image = read_embedded_image(images[0], title, media)
                 answer.files = [image]
-                answer.html = ("<p>" + html.escape(answer.text, quote=False).replace("\n", "<br>")
-                               + ("<br>" if answer.text else "") + image_tag(image) + "</p>")
+                answer.html = ("<p>" + image_tag(image)
+                               + html.escape(answer.text, quote=False).replace("\n", "<br>") + "</p>")
             answers.append(answer)
         require(len({a.ident for a in answers}) == len(answers), "Doppelte Antwortkennung.")
         require(set(scores) == {a.ident for a in answers}, "Bewertung fuer unbekannte Antwort.")

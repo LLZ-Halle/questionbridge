@@ -111,6 +111,8 @@ class AnswerImageTests(Base):
         self.assertIn('src="@@PLUGINFILE@@/abc.png"', q.answers[0].html)
         self.assertEqual(q.answers[1].html, "")
         self.assertEqual(q.text_html, "")
+        self.assertTrue(q.answers[0].html.startswith("<p><img "))
+        self.assertTrue(q.answers[0].html.endswith(">Hund</p>"))
 
     def test_output_moodle(self):
         data = png()
