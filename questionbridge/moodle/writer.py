@@ -4,7 +4,8 @@ import base64
 import xml.etree.ElementTree as ET
 from dataclasses import field
 from questionbridge.common import answer_fraction, max_points
-from questionbridge.model import ClozeQuestion, EssayQuestion, HorizontalOrderingQuestion, KeywordQuestion, KprimQuestion, MatchingQuestion, NumericalQuestion, OrderingQuestion, UploadQuestion
+import html
+from questionbridge.model import FormulaQuestion, ClozeQuestion, EssayQuestion, HorizontalOrderingQuestion, KeywordQuestion, KprimQuestion, MatchingQuestion, NumericalQuestion, OrderingQuestion, UploadQuestion
 from questionbridge.moodle.render import cloze_markup, cloze_points, keyword_answers, kprim_html, ordering_html
 
 def add_media_file(parent, file):
@@ -12,9 +13,34 @@ def add_media_file(parent, file):
     element.text = base64.b64encode(file.data).decode("ascii")
 
 
+def formula_xml(quiz, question):
+    q = ET.SubElement(quiz, "question", type="calculatedsimple")
+    ET.SubElement(ET.SubElement(q, "name"), "text").text = question.title
+    text = question.text
+    for variable in question.variables:
+        text = text.replace(variable.name, f"{{{{{variable.name[1:]}}}}}")
+    for result in question.results:
+        text = text.replace(result.name, f"{{{{{result.name[1:]}}}}}")
+    body = ET.SubElement(q, "questiontext", format="html")
+    ET.SubElement(body, "text").text = f"<p>{html.escape(text, quote=False)}</p>"
+    ET.SubElement(q, "defaultgrade").text = format(question.points, "f")
+    ET.SubElement(q, "penalty").text = "0"
+    for result in question.results:
+        formula = result.formula
+        for variable in question.variables:
+            formula = formula.replace(variable.name, f"{{{{{variable.name[1:]}}}}}")
+        answer = ET.SubElement(q, "answer", fraction=answer_fraction(result.points, question.points, question.title))
+        ET.SubElement(answer, "text").text = formula
+        ET.SubElement(answer, "feedback").text = ""
+    return q
+
+
 def write_moodle(questions, path):
     quiz = ET.Element("quiz")
     for src in questions:
+        if isinstance(src, FormulaQuestion):
+            formula_xml(quiz, src)
+            continue
         if isinstance(src, NumericalQuestion):
             q = ET.SubElement(quiz, "question", type="numerical")
             ET.SubElement(ET.SubElement(q, "name"), "text").text = src.title

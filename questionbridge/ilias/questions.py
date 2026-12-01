@@ -19,8 +19,38 @@ from questionbridge.ilias.numerical import read_numerical_question
 from questionbridge.ilias.ordering import read_ordering_horizontal_question, read_ordering_question
 from questionbridge.ilias.subset import read_subset_question
 from questionbridge.ilias.upload import read_upload_question
+from questionbridge.ilias.errortext import php_unserialize
 from questionbridge.media import MEDIA_TAGS, MediaSet, clean_html, html_text, image_tag, read_embedded_image, read_page_media
-from questionbridge.model import Origin, Answer, Question
+from questionbridge.model import FormulaQuestion, FormulaResult, FormulaVariable, Origin, Answer, Question
+
+def read_formula_question(item, title, meta):
+    """Liest eine ILIAS-Formelfrage (assFormulaQuestion)."""
+    require(meta.get("points"), f"{title}: Punktzahl fehlt.")
+    variables, results = [], []
+    for label, entry in meta.items():
+        if not label.startswith("$"):
+            continue
+        data = php_unserialize(entry, title)
+        if "formula" in data:
+            require(data.get("formula"), f"{title}: Formel fehlt fuer {label}.")
+            results.append(FormulaResult(
+                label, data["formula"], Decimal(str(data.get("points", 0))),
+                Decimal(str(data.get("tolerance", 0)))))
+        else:
+            require(data.get("rangemin") is not None and data.get("rangemax") is not None,
+                    f"{title}: Bereich fehlt fuer {label}.")
+            variables.append(FormulaVariable(
+                label, Decimal(str(data["rangemin"])), Decimal(str(data["rangemax"])),
+                int(data.get("intprecision", 0))))
+    require(variables, f"{title}: Keine Variablen.")
+    require(results, f"{title}: Kein Ergebnis.")
+    prompts = item.findall("./presentation/flow/material/mattext")
+    require(len(prompts) == 1, f"{title}: Unbekannte Fragetextstruktur.")
+    text = html_text(clean_html(prompts[0].text or ""))
+    total = sum((r.points for r in results), Decimal(0))
+    require(total == Decimal(meta["points"]), f"{title}: Punktzahl passt nicht zu Ergebnissen.")
+    return FormulaQuestion(title, text, variables, results, total)
+
 
 def read_input(path):
     path = Path(path)
@@ -111,6 +141,9 @@ def read_questions(path):
             continue
         if questiontype == "assOrderingHorizontal":
             questions.append(read_ordering_horizontal_question(item, title, meta))
+            continue
+        if questiontype == "assFormulaQuestion":
+            questions.append(read_formula_question(item, title, meta))
             continue
         if questiontype == "assErrorText":
             questions.append(read_errortext_question(item, title, meta))

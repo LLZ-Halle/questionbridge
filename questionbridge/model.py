@@ -130,5 +130,30 @@ class HorizontalOrderingQuestion(OrderingQuestion):
     pass
 
 
+@dataclass
+class FormulaVariable:
+    name: str
+    minimum: Decimal
+    maximum: Decimal
+    precision: int = 0
+
+
+@dataclass
+class FormulaResult:
+    name: str
+    formula: str
+    points: Decimal
+    tolerance: Decimal = Decimal(0)
+
+
+@dataclass
+class FormulaQuestion(HasOrigin):
+    title: str
+    text: str
+    variables: list
+    results: list
+    points: Decimal
+
+
 class ErrorTextQuestion(ClozeQuestion):
     pass
