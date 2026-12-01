@@ -4,6 +4,19 @@ import html
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+# Herkunft einer Frage im Quellsystem (fuer Abgleich und Rueckrichtung).
+@dataclass(frozen=True)
+class Origin:
+    system: str = ""
+    qtype: str = ""
+    ident: str = ""
+
+
+@dataclass
+class HasOrigin:
+    origin: Origin = field(default_factory=Origin, kw_only=True, compare=False)
+
+
 @dataclass
 class Answer:
     ident: str
@@ -15,7 +28,7 @@ class Answer:
 
 
 @dataclass
-class Question:
+class Question(HasOrigin):
     title: str
     text: str
     answers: list
@@ -29,7 +42,7 @@ class Question:
 
 
 @dataclass
-class NumericalQuestion:
+class NumericalQuestion(HasOrigin):
     title: str
     text: str
     score: Decimal
@@ -38,7 +51,7 @@ class NumericalQuestion:
 
 
 @dataclass
-class MatchingQuestion:
+class MatchingQuestion(HasOrigin):
     title: str
     text: str
     pairs: list
@@ -59,20 +72,20 @@ class ClozeGap:
 
 
 @dataclass
-class ClozeQuestion:
+class ClozeQuestion(HasOrigin):
     title: str
     parts: list
 
 
 @dataclass
-class EssayQuestion:
+class EssayQuestion(HasOrigin):
     title: str
     text: str
     points: Decimal
 
 
 @dataclass
-class KeywordQuestion:
+class KeywordQuestion(HasOrigin):
     title: str
     text: str
     points: Decimal
@@ -82,7 +95,7 @@ class KeywordQuestion:
 
 
 @dataclass
-class KprimQuestion:
+class KprimQuestion(HasOrigin):
     title: str
     text: str
     statements: list
@@ -91,7 +104,7 @@ class KprimQuestion:
 
 
 @dataclass
-class OrderingQuestion:
+class OrderingQuestion(HasOrigin):
     title: str
     text: str
     items: list
@@ -99,7 +112,7 @@ class OrderingQuestion:
 
 
 @dataclass
-class UploadQuestion:
+class UploadQuestion(HasOrigin):
     title: str
     text: str
     points: Decimal

@@ -20,7 +20,7 @@ from questionbridge.ilias.ordering import read_ordering_horizontal_question, rea
 from questionbridge.ilias.subset import read_subset_question
 from questionbridge.ilias.upload import read_upload_question
 from questionbridge.media import MEDIA_TAGS, MediaSet, clean_html, html_text, image_tag, read_embedded_image, read_page_media
-from questionbridge.model import Answer, Question
+from questionbridge.model import Origin, Answer, Question
 
 def read_input(path):
     path = Path(path)
@@ -280,4 +280,9 @@ def read_questions(path):
         for f in used.values():
             question.notes.append(f"Bild {f.name} uebernommen, Alternativtext fehlt (alt leer).")
         questions.append(question)
+    require(len(questions) == len(items), "Interner Fehler: Fragen und Items passen nicht zusammen.")
+    for item, question in zip(items, questions):
+        fields = {f.findtext("fieldlabel"): f.findtext("fieldentry")
+                  for f in item.findall("./itemmetadata/qtimetadata/qtimetadatafield")}
+        question.origin = Origin("ilias", fields.get("QUESTIONTYPE") or "", item.get("ident") or "")
     return questions

@@ -1,7 +1,7 @@
 import contextlib, io, sys, tempfile, unittest
 from decimal import Decimal
 from pathlib import Path
-import questionbridge_v023 as qb
+import questionbridge_v024 as qb
 
 BASE = Path(__file__).parent
 HEAD = '<?xml version="1.0" encoding="utf-8"?><questestinterop><item ident="x" title="T"><itemmetadata><qtimetadata>'
