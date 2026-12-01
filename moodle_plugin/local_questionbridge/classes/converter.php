@@ -5,7 +5,7 @@ defined('MOODLE_INTERNAL') || die();
 
 class converter {
     const PYTHON = '/usr/bin/python3.11';
-    const SCRIPT = '/opt/questionbridge/questionbridge_v022.py';
+    const SCRIPT = '/opt/questionbridge/questionbridge_v023.py';
 
     public static function run(string $source, string $dest): array {
         $spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
