@@ -1,0 +1,1 @@
+"""Schreiber fuer Moodle-XML."""
