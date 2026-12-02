@@ -111,7 +111,7 @@ def ilias_to_neutral_multiple_choice(qti_xml: str, question_id: str, title: str,
         # Punkte aus respcondition/setvar ermitteln
         points = 0.0
         for cond in root.findall(".//respcondition"):
-            varequal = cond.find(".//varequal")
+            varequal = cond.find("conditionvar/varequal")
             if varequal is not None and varequal.text == ident:
                 setvar = cond.find(".//setvar")
                 if setvar is not None:
