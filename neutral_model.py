@@ -131,3 +131,32 @@ def ilias_to_neutral_multiple_choice(qti_xml: str, question_id: str, title: str,
         q.answers.append(a)
 
     return q
+
+def neutral_to_moodle_multiple_choice(q: Question) -> str:
+    """Konvertiert eine neutrale Multiple-Choice-Frage in Moodle-XML (qtype_multichoice)."""
+    import xml.etree.ElementTree as ET
+    from xml.dom import minidom
+
+    root = ET.Element("question", {"type": "multichoice"})
+
+    name = ET.SubElement(root, "name")
+    ET.SubElement(name, "text").text = q.title
+
+    questiontext = ET.SubElement(root, "questiontext", {"format": "html"})
+    ET.SubElement(questiontext, "text").text = q.text
+
+    for a in q.answers:
+        fraction = int(a.fraction * 100)  # 0.0–1.0 → 0–100
+        answer = ET.SubElement(root, "answer", {"fraction": str(fraction), "format": "html"})
+        ET.SubElement(answer, "text").text = a.text
+        if a.feedback:
+            feedback = ET.SubElement(answer, "feedback")
+            ET.SubElement(feedback, "text").text = a.feedback
+
+    # Shuffle als Metadatum (Moodle-seitig optional)
+    ET.SubElement(root, "shuffleanswers").text = "1"
+
+    xml_str = ET.tostring(root, encoding="unicode")
+    # Pretty-print für Lesbarkeit
+    pretty = minidom.parseString(xml_str).toprettyxml(indent="  ")
+    return pretty
