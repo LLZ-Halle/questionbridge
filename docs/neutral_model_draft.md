@@ -12,7 +12,7 @@ Moodle → Neutrales Modell → ILIAS
 - Answer: id, question_id, text, is_correct, feedback, fraction
 - Variable: id, question_id, name, expression, value_range
 - Result: id, question_id, expression, tolerance, unit
-- Media: id, question_id, url, type, alt_text
+- Media: id, question_id, answer_id, url, type, alt_text (an Question und/oder Answer bindbar)
 - Pair: id, question_id, left_text, right_text (für Matching)
 - Blank: id, question_id, position, answer_options, correct_answer (für Cloze)
 - OrderItem: id, question_id, text, position (für Ordering / OrderingHorizontal)
@@ -44,7 +44,8 @@ Moodle → Neutrales Modell → ILIAS
 
 ### Cloze (Lückentext)
 - ILIAS assClozeTest → neutral Question(type=cloze) → Moodle qtype_cloze
-- Lücken mit Antwortoptionen und korrekter Antwort
+- Struktur: Text mit Platzhaltern (z.B. [[1]], [[2]]) + Liste von Blank-Objekten
+- Jede Blank kann eigenen Antworttyp haben (Multiple Choice, numerisch, Freitext)
 
 ### Ordering / OrderingHorizontal
 - ILIAS assOrderingQuestion / assOrderingHorizontal → neutral Question(type=ordering / ordering_horizontal) → Moodle qtype_ordering
@@ -59,8 +60,8 @@ Moodle → Neutrales Modell → ILIAS
 - Variablen, Ergebnisse, Toleranzen
 
 ### ErrorText
-- ILIAS assErrorText → neutral Question(type=error_text) → Moodle qtype_ (noch zu klären)
-- Text mit Fehlerstellen und Korrekturen
+- ILIAS assErrorText → neutral Question(type=error_text) → Moodle: vorerst NICHT unterstützt (Export überspringen oder mit Warnung)
+- Später: Workaround (z.B. als Cloze) oder Moodle-Plugin-Ansatz
 
 ## Metadaten / Besonderheiten
 - Shuffle (Antworten mischen): im Modell aufnehmen, Moodle-seitig ggf. ignorieren/adaptieren
@@ -70,7 +71,9 @@ Moodle → Neutrales Modell → ILIAS
 ## Versionierung
 - Feld schema_version in Question, Startwert 1
 
+## Medien
+- Media kann an Question und/oder Answer gebunden sein (flexibel für Bild-Antworten)
+- Felder: question_id, answer_id, url, type, alt_text
+
 ## Offene Entscheidungen
-- Moodle-äquivalent für assErrorText noch zu klären
-- Detailstruktur für Cloze (wie genau werden Lücken modelliert?)
-- Umgang mit Medien in Antworten (nicht nur in der Frage)
+- (keine mehr – alle 3 ursprünglichen Punkte sind entschieden)
