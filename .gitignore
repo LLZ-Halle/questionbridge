@@ -6,3 +6,6 @@ __pycache__/
 *:Zone.Identifier
 bild-test.xml
 questions-*.xml
+moodle_*_test.xml
+moodle_*_own.xml
+*.bak
