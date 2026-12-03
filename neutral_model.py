@@ -380,3 +380,77 @@ def neutral_to_moodle_cloze(q: Question) -> str:
         '</quiz>',
     ]
     return "\n".join(lines) + "\n"
+
+
+def ilias_to_neutral_numeric(qti_xml: str, question_id: str, title: str) -> Question:
+    """Konvertiert eine ILIAS-Numerikfrage (assNumeric) ins neutrale Modell."""
+    import xml.etree.ElementTree as ET
+    from xml.sax.saxutils import escape
+
+    root = ET.fromstring(qti_xml)
+    q = Question(id=question_id, type="numeric", title=title, text="")
+    for fld in root.findall(".//qtimetadatafield"):
+        if (fld.findtext("fieldlabel") or "").strip() == "QUESTIONTYPE":
+            q.metadata["ilias_type"] = (fld.findtext("fieldentry") or "").strip()
+
+    mt = root.find(".//presentation/flow/material/mattext")
+    raw = (mt.text or "") if mt is not None else ""
+    if mt is not None and mt.get("texttype", "") == "text/plain":
+        raw = escape(raw).replace("\n", "<br>")
+    q.text = raw
+
+    def _f(v):
+        try:
+            return float((v or "").strip())
+        except ValueError:
+            return None
+
+    for cond in root.findall(".//respcondition"):
+        lo = cond.find("conditionvar/vargte")
+        hi = cond.find("conditionvar/varlte")
+        if lo is None or hi is None:
+            continue
+        sv = cond.find("setvar")
+        pts = _f(sv.text) if sv is not None else None
+        lo_v, hi_v = _f(lo.text), _f(hi.text)
+        if lo_v is None or hi_v is None:
+            continue
+        mid = (lo_v + hi_v) / 2
+        q.blanks.append(Blank(id=question_id + "_num", question_id=question_id, position=0,
+                              answer_options=[], correct_answer="%g" % mid,
+                              kind="numeric", points=pts or 0.0,
+                              value=mid, min_value=lo_v, max_value=hi_v))
+        break
+    return q
+
+
+def neutral_to_moodle_numeric(q: Question) -> str:
+    """Konvertiert eine neutrale Numerikfrage in Moodle-XML (qtype_numerical)."""
+    from xml.sax.saxutils import escape
+
+    b = q.blanks[0]
+    tol = max(b.value - b.min_value, b.max_value - b.value)
+    grade = ("%g" % b.points) if b.points else "1"
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<quiz>',
+        '  <question type="numerical">',
+        f'    <name><text>{escape(q.title)}</text></name>',
+        f'    <questiontext format="html"><text><![CDATA[{q.text}]]></text></questiontext>',
+        '    <generalfeedback format="html"><text></text></generalfeedback>',
+        f'    <defaultgrade>{grade}</defaultgrade>',
+        '    <penalty>0.3333333</penalty>',
+        '    <hidden>0</hidden>',
+        '    <answer fraction="100" format="plain_text">',
+        f'      <text>{b.value:g}</text>',
+        f'      <tolerance>{tol:g}</tolerance>',
+        '      <feedback format="html"><text></text></feedback>',
+        '    </answer>',
+        '    <unitgradingtype>0</unitgradingtype>',
+        '    <unitpenalty>0.1</unitpenalty>',
+        '    <showunits>3</showunits>',
+        '    <unitsleft>0</unitsleft>',
+        '  </question>',
+        '</quiz>',
+    ]
+    return "\n".join(lines) + "\n"
