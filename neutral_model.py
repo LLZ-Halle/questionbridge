@@ -58,6 +58,11 @@ class Blank:
     position: int
     answer_options: List[str] = field(default_factory=list)
     correct_answer: Optional[str] = None
+    kind: str = "text"  # text | select | numeric
+    points: float = 0.0
+    value: float | None = None
+    min_value: float | None = None
+    max_value: float | None = None
 
 
 @dataclass
@@ -259,3 +264,119 @@ def neutral_to_moodle_matching(q: Question) -> str:
     lines += ['  </question>', '</quiz>']
     return "\n".join(lines) + "\n"
 
+
+
+def ilias_to_neutral_cloze(qti_xml: str, question_id: str, title: str) -> Question:
+    """Konvertiert eine ILIAS-Lückentextfrage (assClozeTest) ins neutrale Modell."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(qti_xml)
+    q = Question(id=question_id, type="cloze", title=title, text="")
+    for fld in root.findall(".//qtimetadatafield"):
+        label = (fld.findtext("fieldlabel") or "").strip()
+        if label == "QUESTIONTYPE":
+            q.metadata["ilias_type"] = (fld.findtext("fieldentry") or "").strip()
+        elif label == "textgaprating":
+            q.metadata["textgaprating"] = (fld.findtext("fieldentry") or "").strip()
+
+    conds = {}
+    for cond in root.findall(".//respcondition"):
+        ve = cond.find("conditionvar/varequal")
+        if ve is None:
+            continue
+        sv = cond.find("setvar")
+        try:
+            pts = float(sv.text) if sv is not None and sv.text else 0.0
+        except ValueError:
+            pts = 0.0
+        conds.setdefault(ve.get("respident"), []).append(((ve.text or "").strip(), pts))
+
+    def _f(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    parts, pos, last_material = [], 0, False
+    flow = root.find(".//presentation/flow")
+    for el in flow:
+        if el.tag == "material":
+            mt = el.find(".//mattext")
+            if last_material and parts:
+                parts.append("\n")
+            parts.append((mt.text or "") if mt is not None else "")
+            last_material = True
+        elif el.tag in ("response_str", "response_num"):
+            last_material = False
+            ident = el.get("ident", "")
+            entries = conds.get(ident, [])
+            correct = [(v, p) for v, p in entries if p > 0]
+            blank = Blank(id=ident, question_id=question_id, position=pos,
+                          answer_options=[], correct_answer=None)
+            blank.points = max((p for _, p in entries), default=0.0)
+            if el.tag == "response_num":
+                blank.kind = "numeric"
+                fib = el.find(".//render_fib")
+                blank.min_value = _f(fib.get("minnumber")) if fib is not None else None
+                blank.max_value = _f(fib.get("maxnumber")) if fib is not None else None
+                if correct:
+                    blank.value = _f(correct[0][0])
+                    blank.correct_answer = correct[0][0]
+            elif el.find(".//render_choice") is not None:
+                blank.kind = "select"
+                for lab in el.findall(".//response_label"):
+                    mt = lab.find(".//mattext")
+                    blank.answer_options.append((mt.text or "").strip() if mt is not None else "")
+                if correct:
+                    blank.correct_answer = max(correct, key=lambda x: x[1])[0]
+            else:
+                blank.kind = "text"
+                blank.answer_options = [v for v, _ in correct]
+                blank.correct_answer = blank.answer_options[0] if blank.answer_options else None
+            q.blanks.append(blank)
+            parts.append(f"[[gap:{pos}]]")
+            pos += 1
+    q.text = "".join(parts)
+    return q
+
+
+def neutral_to_moodle_cloze(q: Question) -> str:
+    """Konvertiert eine neutrale Lückentextfrage in Moodle-XML (cloze/multianswer)."""
+    import re
+    from xml.sax.saxutils import escape
+
+    def esc(s):
+        return re.sub(r'([\\}#~/])', r'\\\1', s)
+
+    body = escape(q.text).replace("\n", "<br>")
+    sa = "SHORTANSWER_C" if q.metadata.get("textgaprating") == "cs" else "SHORTANSWER"
+    total = 0
+    for b in q.blanks:
+        w = max(1, round(b.points))
+        total += w
+        if b.kind == "numeric":
+            tol = 0.0
+            if b.value is not None and b.min_value is not None and b.max_value is not None:
+                tol = max(b.value - b.min_value, b.max_value - b.value)
+            marker = "{%d:NUMERICAL:=%g:%g}" % (w, b.value or 0, tol)
+        elif b.kind == "select":
+            opts = "~".join(("=" if o == b.correct_answer else "") + esc(o) for o in b.answer_options)
+            marker = "{%d:MULTICHOICE:%s}" % (w, opts)
+        else:
+            opts = "~".join("=" + esc(o) for o in b.answer_options)
+            marker = "{%d:%s:%s}" % (w, sa, opts)
+        body = body.replace(f"[[gap:{b.position}]]", marker)
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<quiz>',
+        '  <question type="cloze">',
+        f'    <name><text>{escape(q.title)}</text></name>',
+        f'    <questiontext format="html"><text><![CDATA[<p>{body}</p>]]></text></questiontext>',
+        '    <generalfeedback format="html"><text></text></generalfeedback>',
+        f'    <defaultgrade>{total}</defaultgrade>',
+        '    <penalty>0.3333333</penalty>',
+        '    <hidden>0</hidden>',
+        '  </question>',
+        '</quiz>',
+    ]
+    return "\n".join(lines) + "\n"
