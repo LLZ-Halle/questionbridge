@@ -454,3 +454,93 @@ def neutral_to_moodle_numeric(q: Question) -> str:
         '</quiz>',
     ]
     return "\n".join(lines) + "\n"
+
+
+def ilias_to_neutral_ordering(qti_xml: str, question_id: str, title: str = None) -> Question:
+    """Konvertiert eine ILIAS-Anordnungsfrage (assOrderingQuestion) ins neutrale Modell."""
+    import xml.etree.ElementTree as ET
+    from xml.sax.saxutils import escape
+
+    root = ET.fromstring(qti_xml)
+    item = root.find(".//item")
+    if item is None:
+        raise ValueError("Kein item gefunden")
+    title = title or item.get("title", "")
+
+    meta = {}
+    for fld in item.findall(".//qtimetadatafield"):
+        meta[(fld.findtext("fieldlabel") or "").strip()] = (fld.findtext("fieldentry") or "").strip()
+    if meta.get("QUESTIONTYPE") != "assOrderingQuestion":
+        raise ValueError("Kein assOrderingQuestion")
+
+    mt = item.find("presentation/flow/material/mattext")
+    raw = (mt.text or "") if mt is not None else ""
+    if mt is None or mt.get("texttype", "text/plain") == "text/plain":
+        raw = escape(raw).replace("\n", "<br>")
+
+    group = item.find("presentation/flow/response_lid")
+    if group is None or group.get("ident") != "OQT" or group.get("rcardinality") != "Ordered":
+        raise ValueError("Unerwartete Antwortgruppe bei Anordnungsfrage")
+
+    texts = []
+    for label in group.findall("render_choice/response_label"):
+        found = [m.text or "" for m in label.iter("mattext") if m.get("label") is None]
+        if len(found) != 1 or not found[0].strip():
+            raise ValueError("Leeres oder uneindeutiges Element in der Anordnungsfrage")
+        texts.append((label.get("ident"), found[0].strip()))
+    if len(texts) < 2 or len({t for _, t in texts}) != len(texts):
+        raise ValueError("Mindestens zwei verschiedene Elemente erforderlich")
+
+    total = 0.0
+    conds = item.findall("resprocessing/respcondition")
+    if len(conds) != len(texts):
+        raise ValueError("Bewertungsregeln passen nicht zur Elementzahl")
+    for i, cond in enumerate(conds):
+        ve = cond.find("conditionvar/varequal")
+        sv = cond.find("setvar")
+        if ve is None or sv is None or ve.get("index") != str(i) or (ve.text or "").strip() != str(i):
+            raise ValueError("Nur die Dokumentreihenfolge als Loesung wird unterstuetzt")
+        total += float((sv.text or "0").strip())
+    if meta.get("points") and abs(float(meta["points"]) - total) > 1e-9:
+        raise ValueError("Positionspunkte passen nicht zur Gesamtpunktzahl")
+
+    q = Question(id=question_id, type="ordering", title=title, text=raw)
+    q.metadata["ilias_type"] = "assOrderingQuestion"
+    per = total / len(texts)
+    for pos, (ident, text) in enumerate(texts):
+        q.blanks.append(Blank(id=ident, question_id=question_id, position=pos,
+                              answer_options=[], correct_answer=text, kind="order_item",
+                              points=per, value=None, min_value=None, max_value=None))
+    return q
+
+
+def neutral_to_moodle_ordering(q: Question) -> str:
+    """Moodle-XML fuer das Ordering-Plugin (qtype_ordering), Bewertung alles-oder-nichts."""
+    from xml.sax.saxutils import escape
+
+    items = sorted(q.blanks, key=lambda b: b.position)
+    total = sum(b.points for b in items)
+    out = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<quiz>',
+        '  <question type="ordering">',
+        f'    <name><text>{escape(q.title)}</text></name>',
+        f'    <questiontext format="html"><text><![CDATA[<p>{q.text}</p>]]></text></questiontext>',
+        '    <generalfeedback format="html"><text></text></generalfeedback>',
+        f'    <defaultgrade>{total:g}</defaultgrade>',
+        '    <penalty>0.3333333</penalty>',
+        '    <hidden>0</hidden>',
+        '    <layouttype>VERTICAL</layouttype>',
+        '    <selecttype>ALL</selecttype>',
+        f'    <selectcount>{len(items)}</selectcount>',
+        '    <gradingtype>ALL_OR_NOTHING</gradingtype>',
+        '    <showgrading>SHOW</showgrading>',
+        '    <numberingstyle>none</numberingstyle>',
+    ]
+    for tag in ("correctfeedback", "partiallycorrectfeedback", "incorrectfeedback"):
+        out.append(f'    <{tag} format="html"><text></text></{tag}>')
+    out.append('    <shownumcorrect/>')
+    for n, b in enumerate(items, 1):
+        out.append(f'    <answer fraction="{n}" format="moodle_auto_format"><text>{escape(b.correct_answer)}</text></answer>')
+    out += ['  </question>', '</quiz>']
+    return "\n".join(out) + "\n"
