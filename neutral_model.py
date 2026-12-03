@@ -544,3 +544,104 @@ def neutral_to_moodle_ordering(q: Question) -> str:
         out.append(f'    <answer fraction="{n}" format="moodle_auto_format"><text>{escape(b.correct_answer)}</text></answer>')
     out += ['  </question>', '</quiz>']
     return "\n".join(out) + "\n"
+
+
+def ilias_to_neutral_subset(qti_xml: str, question_id: str, title: str = None) -> Question:
+    """Konvertiert eine ILIAS-Begriffe-benennen-Frage (assTextSubset) ins neutrale Modell."""
+    import re
+    import xml.etree.ElementTree as ET
+    from xml.sax.saxutils import escape
+
+    root = ET.fromstring(qti_xml)
+    item = root.find(".//item")
+    if item is None:
+        raise ValueError("Kein item gefunden")
+    title = title or item.get("title", "")
+
+    meta = {}
+    for fld in item.findall(".//qtimetadatafield"):
+        meta[(fld.findtext("fieldlabel") or "").strip()] = (fld.findtext("fieldentry") or "").strip()
+    if meta.get("QUESTIONTYPE") != "assTextSubset":
+        raise ValueError("Kein assTextSubset")
+    rating = meta.get("textrating", "ci")
+    if rating not in ("ci", "cs"):
+        raise ValueError("Textvergleich %r wird nicht unterstuetzt" % rating)
+    if not re.fullmatch(r"[0-9]{1,3}", meta.get("correctanswers", "")) or int(meta["correctanswers"]) < 1:
+        raise ValueError("Ungueltige Anzahl richtiger Antworten")
+    count = int(meta["correctanswers"])
+
+    mt = item.find("presentation/flow/material/mattext")
+    prompt = (mt.text or "") if mt is not None else ""
+    fields = item.findall("presentation/flow/response_str")
+    if len(fields) != count:
+        raise ValueError("Zahl der Eingabefelder passt nicht zu correctanswers")
+    for n, f in enumerate(fields, 1):
+        if f.get("ident") != "TEXTSUBSET_%d" % n or f.get("rcardinality") != "Single":
+            raise ValueError("Unerwartete Feldstruktur")
+
+    terms_by_field, scores = {}, set()
+    for cond in item.findall("resprocessing/respcondition"):
+        vs = cond.find("conditionvar/varsubset")
+        sv = cond.find("setvar")
+        if vs is None or sv is None or sv.get("varname") != "matches" or sv.get("action") != "Add":
+            raise ValueError("Unbekannte Bewertungsstruktur")
+        val = (sv.text or "").strip()
+        if not re.fullmatch(r"[0-9]{1,4}", val) or int(val) <= 0:
+            raise ValueError("Punkte pro Begriff muessen ganzzahlig und positiv sein")
+        scores.add(int(val))
+        terms_by_field[vs.get("respident")] = [t.strip() for t in (vs.text or "").split(",") if t.strip()]
+    if len(scores) != 1:
+        raise ValueError("Ungleiche Punkte pro Begriff werden nicht unterstuetzt")
+    weight = scores.pop()
+    expected = ["TEXTSUBSET_%d" % n for n in range(1, count + 1)]
+    if set(terms_by_field) != set(expected):
+        raise ValueError("Bewertungsregel fehlt fuer ein Eingabefeld")
+    ref = terms_by_field[expected[0]]
+    if any(sorted(v) != sorted(ref) for v in terms_by_field.values()):
+        raise ValueError("Felder haben unterschiedliche Begriffslisten")
+    folded = [t if rating == "cs" else t.lower() for t in ref]
+    if len(set(folded)) != len(folded):
+        raise ValueError("Doppelte Begriffe")
+    if len(ref) < count:
+        raise ValueError("Weniger richtige Begriffe als Eingabefelder")
+    if meta.get("points") and int(float(meta["points"])) != count * weight:
+        raise ValueError("Gesamtpunktzahl passt nicht zur Bewertung")
+
+    q = Question(id=question_id, type="subset", title=title, text=escape(prompt).replace("\n", "<br>"))
+    q.metadata["ilias_type"] = "assTextSubset"
+    q.metadata["case_sensitive"] = (rating == "cs")
+    for pos in range(count):
+        q.blanks.append(Blank(id="TEXTSUBSET_%d" % (pos + 1), question_id=question_id, position=pos,
+                              answer_options=list(ref), correct_answer=ref[0], kind="text",
+                              points=float(weight), value=None, min_value=None, max_value=None))
+    return q
+
+
+def neutral_to_moodle_subset(q: Question) -> str:
+    """Moodle-Cloze: ein Kurzantwort-Feld pro Eingabe, jedes akzeptiert alle richtigen Begriffe."""
+    from xml.sax.saxutils import escape
+
+    def esc(t):
+        for ch in ("\\", "}", "~", "#", "/"):
+            t = t.replace(ch, "\\" + ch)
+        return t
+
+    kind = "SHORTANSWER_C" if q.metadata.get("case_sensitive") else "SHORTANSWER"
+    blanks = sorted(q.blanks, key=lambda b: b.position)
+    gaps = ["{%d:%s:%s}" % (int(b.points), kind, "~".join("=" + esc(t) for t in b.answer_options))
+            for b in blanks]
+    total = sum(int(b.points) for b in blanks)
+    html = q.text + "<br>" + "<br>".join(gaps)
+    return "\n".join([
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<quiz>',
+        '  <question type="cloze">',
+        f'    <name><text>{escape(q.title)}</text></name>',
+        f'    <questiontext format="html"><text><![CDATA[<p>{html}</p>]]></text></questiontext>',
+        '    <generalfeedback format="html"><text></text></generalfeedback>',
+        f'    <defaultgrade>{total}</defaultgrade>',
+        '    <penalty>0.3333333</penalty>',
+        '    <hidden>0</hidden>',
+        '  </question>',
+        '</quiz>',
+    ]) + "\n"
